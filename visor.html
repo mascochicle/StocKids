@@ -959,10 +959,12 @@ const Grafica = (() => {
    *  hasta       el último día VIVIDO. Aquí muere el futuro, pase lo que pase.
    *  fecha       (i) -> 'YYYY-MM-DD'
    *  series      [{nombre, valor:(i)=>number, clase, punteada}]
+   *  nivel       opcional {valor, etiqueta} — una raya horizontal fija, para marcar el
+   *              precio promedio de compra. Se omite y no se dibuja nada.
    *
    * Devuelve un objeto con `marcar(pos)` para el dedo.
    */
-  function dibujar(contenedor, { indices, hasta, ventana, fecha, series }) {
+  function dibujar(contenedor, { indices, hasta, ventana, fecha, series, nivel }) {
     // Aquí muere el futuro: nadie de aquí para abajo ve un dato de después de `hasta`.
     const vistos = indices.filter(i => i <= hasta);
     if (!vistos.length) vistos.push(hasta);
@@ -999,6 +1001,15 @@ const Grafica = (() => {
         if (v.bajo < min) min = v.bajo;
         if (v.alto > max) max = v.alto;
       }
+    }
+    /*
+     * ⚠️ EL NIVEL ENTRA EN LA ESCALA. Si quedara fuera del rango dibujado, la raya se saldría
+     * del recuadro y no se vería — y una raya que no se ve no contesta la única pregunta que
+     * vino a contestar: si el precio de hoy está arriba o abajo de lo que pagó.
+     */
+    if (nivel && isFinite(nivel.valor)) {
+      if (nivel.valor < min) min = nivel.valor;
+      if (nivel.valor > max) max = nivel.valor;
     }
     const { piso, techo, marcas } = escalaY(min, max);
 
@@ -1087,6 +1098,37 @@ const Grafica = (() => {
         class: `punta ${s.clase}`, cx: x(vistos[fin]), cy: y(valores[k][fin]), r: 2.5,
       }));
     });
+
+    /*
+     * La raya del precio promedio de compra. Va ARRIBA de las velas para que no se pierda
+     * entre ellas, y con su cifra en una etiqueta a la derecha —sin etiqueta habría que
+     * adivinar a qué altura está mirando el eje de la izquierda—.
+     *
+     * Ámbar y punteada, igual que "lo que metiste" en la gráfica de la cartera: es el mismo
+     * concepto en las dos pantallas —tu dinero contra lo que pusiste— y usar otro color lo
+     * volvería dos ideas distintas.
+     */
+    if (nivel && isFinite(nivel.valor)) {
+      const py = y(nivel.valor);
+      contenedor.append(crear('line', {
+        class: 'nivel', x1: X0, x2: X1, y1: py, y2: py,
+        'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke',
+      }));
+      if (nivel.etiqueta) {
+        const ancho = nivel.etiqueta.length * LETRA * 0.58 + 5;
+        // Si la raya va muy pegada al techo, la etiqueta se pasa abajo para no salirse.
+        const arriba = py - Y0 < LETRA + 3;
+        const yCaja = arriba ? py + 1.5 : py - LETRA - 2.5;
+        contenedor.append(crear('rect', {
+          class: 'nivelCaja', x: X1 - ancho, y: yCaja,
+          width: ancho, height: LETRA + 1.5, rx: 2,
+        }));
+        contenedor.append(Object.assign(crear('text', {
+          class: 'nivelTexto', x: X1 - 2.5, y: yCaja + LETRA - 0.5,
+          'font-size': LETRA - 0.5, 'text-anchor': 'end',
+        }), { textContent: nivel.etiqueta }));
+      }
+    }
 
     /* la línea del dedo, escondida hasta que la toquen */
     const guia = crear('line', { class: 'guia', y1: Y0, y2: Y1, visibility: 'hidden' });
@@ -1280,7 +1322,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20260819-1919';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20260826-1555';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
