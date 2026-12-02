@@ -222,6 +222,8 @@
   .pie { text-align:center; color:var(--tenue); font-size:11px; margin-top:22px }
 
   .oculto { display:none !important }
+  /* La tienda sin ficha: ni titulos ni lienzo, solo el aviso. */
+  .vacia .titulo, .vacia .lienzo { display:none }
 
   /* ⚠️ Para el <input type="file"> y solo para él: con `display:none` no está renderizado, y
      Chrome de Android abre un selector del que a veces no se puede volver — la app se queda
@@ -284,6 +286,19 @@
       <div class="aviso" id="notaInst"></div>
     </section>
 
+    <!-- ===== La tienda ===== -->
+    <section id="pantallaTienda" class="oculto">
+      <div class="granTotal" id="tiendaTotal">$0.00</div>
+      <div class="cambio" id="tiendaCambio"></div>
+      <div class="lienzo"><svg class="grafica" id="graficaTienda"></svg></div>
+      <div class="tarjetas" id="tiendaTarjetas"></div>
+      <div class="titulo" id="tiendaTituloMeses">Meses cerrados</div>
+      <div id="tiendaMeses"></div>
+      <div class="titulo">Lo que ha pasado</div>
+      <div id="tiendaMovs"></div>
+      <div class="aviso" id="tiendaNota"></div>
+    </section>
+
     <div class="pie" id="pie"></div>
   </div>
 </main>
@@ -292,6 +307,7 @@
   <button data-pantalla="dinero" aria-pressed="true"><span class="glifo">◧</span>Mi dinero</button>
   <button id="botonCapturar"><span class="glifo">＋</span>Capturar</button>
   <button data-pantalla="precio"><span class="glifo">◔</span>El precio</button>
+  <button data-pantalla="tienda" id="botonTienda" class="oculto"><span class="glifo">▣</span>La tienda</button>
   <button id="aStocKids"><span class="glifo">◈</span>StocKids</button>
 </nav>
 
@@ -1322,7 +1338,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20260826-1555';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20261202-0653';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
@@ -1343,6 +1359,29 @@ const CLAVE_TEMA = 'stockids.tema';    // ⚠️ LA DE STOCKIDS: el tema se here
  */
 const CAPTURA_VISIBLE = false;
 const $ = (id) => document.getElementById(id);
+
+/*
+ * ===== La inversión en la tienda (2-dic-2026) =====
+ *
+ * ⛔ ESTE DATO ES PRIVADO Y NO SE HORNEA. Esta página es pública; lo de la tienda no.
+ * Por eso NO hay ningún `fetch` de `datos/…` aquí: `armar.py` lo metería dentro del archivo.
+ *
+ * El dato lo calcula «Tienda General» (`inversion_patrizio_ficha.json`) y aquí SOLO se
+ * muestra: no se recalcula nada, para que nunca dé un número distinto al de su página.
+ *
+ * Lo sirve el nodo de Marco («Red Servidor») a quien traiga la llave. La llave llega UNA vez
+ * por un link con `#t=…`, se queda en este teléfono y nunca va en la ruta: va en el
+ * encabezado `Authorization`. En un teléfono sin llave ni copia la pestaña ni aparece.
+ */
+const CLAVE_LLAVE_TIENDA = 'stockids_token_patrizio';   // nombre acordado con Red Servidor
+const CLAVE_COPIA_TIENDA = 'visor.tienda.copia';        // la última ficha que sí llegó
+const TIENDA_URL = 'https://ximbal-node.tail611cba.ts.net:8443/patrizio/ficha.json';
+const TIENDA_VIEJA_H = 14;   // el nodo corre dos veces al día: más de 14 h ya es dato viejo
+let TIENDA = null;           // la ficha, tal cual llegó
+let TIENDA_ESTADO = '';      // por qué no hay ficha: 'espera' · 'llave' · 'red'
+/* El nodo NO manda de quién es ni dónde está (lista blanca de Red Servidor): van fijos aquí. */
+const TIENDA_DE = 'Patrizio';
+const TIENDA_LUGAR = 'Minisuper Ximbal';
 
 /* ===================== estado ===================== */
 
@@ -1474,7 +1513,196 @@ function pintar() {
 
   pintarDinero(foto, iHoy);
   pintarPrecio(iHoy);
+  // La tienda cambia el encabezado; al salir de ella hay que devolverlo.
+  $('fuente').innerHTML = FUENTE ? `está en<br><b>${FUENTE}</b>` : '';
+  if (PANTALLA === 'tienda') { if (TIENDA) pintarTienda(); else pintarTiendaVacia(); }
   $('pie').textContent = `Visor ${VS_VER}`;
+}
+
+/* ===================== la tienda ===================== */
+
+/* Lo mínimo para no pintar basura: lo que llega de fuera no se cree a ciegas. */
+const fichaValida = (f) => !!f && typeof f === 'object' && !!f.resumen &&
+  Number.isFinite(f.resumen.vale_hoy) && Array.isArray(f.movimientos) && Array.isArray(f.dias);
+
+async function cargarTienda() {
+  let llave = null;
+  try {
+    /* La llave llega UNA vez, en el `#` de un link. Se guarda y se borra de la barra, para
+       que no se quede en el historial ni se vaya en una captura de pantalla. */
+    const m = location.hash.match(/[#&]t=([A-Za-z0-9\-_.~]{16,})/);
+    if (m) {
+      localStorage.setItem(CLAVE_LLAVE_TIENDA, m[1]);
+      history.replaceState(null, '', location.pathname);
+    }
+    llave = localStorage.getItem(CLAVE_LLAVE_TIENDA);
+    const copia = JSON.parse(localStorage.getItem(CLAVE_COPIA_TIENDA) || 'null');
+    if (fichaValida(copia)) TIENDA = copia;
+  } catch { /* almacenamiento bloqueado o copia rota: se sigue sin ella */ }
+
+  if (llave) {
+    try {
+      const r = await fetch(TIENDA_URL, {
+        cache: 'no-store', headers: { Authorization: 'Bearer ' + llave } });
+      if (r.ok) {
+        const f = await r.json();
+        if (fichaValida(f)) {
+          TIENDA = f;
+          try { localStorage.setItem(CLAVE_COPIA_TIENDA, JSON.stringify(f)); } catch { /* lleno */ }
+        }
+      } else {
+        // 404 = la llave ya no sirve; 503 = el nodo todavía no tiene ficha.
+        TIENDA_ESTADO = r.status === 404 ? 'llave' : 'espera';
+      }
+    } catch { TIENDA_ESTADO = 'red'; /* sin internet: se queda la copia, y se dice */ }
+  }
+  /* Con llave la pestaña sale SIEMPRE, aunque no haya ficha: si no, quien acaba de escanear
+     el QR no ve nada y cree que no funcionó. */
+  $('botonTienda').classList.toggle('oculto', !TIENDA && !llave);
+}
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+               'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mesTexto = (aaaamm) => {            // "2026-10" → "octubre"
+  const n = Number(String(aaaamm || '').slice(5, 7));
+  return MESES[n - 1] || escaparTexto(aaaamm || '');
+};
+const pct = (fraccion) => `${fraccion >= 0 ? '+' : '−'}${Math.abs(fraccion * 100).toFixed(1)}%`;
+const numero = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
+
+/* Hay llave pero no hay ficha: se dice por qué, en vez de una pantalla en ceros. */
+function pintarTiendaVacia() {
+  $('quien').textContent = TIENDA_DE;
+  $('cuando').textContent = 'todavía sin datos';
+  $('fuente').innerHTML = `está en<br><b>${TIENDA_LUGAR}</b>`;
+  $('pantallaTienda').classList.add('vacia');
+  $('tiendaTotal').textContent = '—';
+  $('tiendaCambio').className = 'cambio';
+  $('tiendaCambio').innerHTML = '';
+  $('graficaTienda').innerHTML = '';
+  ['tiendaTarjetas', 'tiendaMeses', 'tiendaMovs'].forEach(id => { $(id).innerHTML = ''; });
+  $('tiendaNota').innerHTML = {
+    llave: 'La llave de este teléfono ya no sirve. Pídele a papá un código nuevo.',
+    red: 'No hay conexión. Ábrela otra vez cuando tengas internet.',
+  }[TIENDA_ESTADO] || 'Los datos de la tienda todavía no llegan. Vuelve a abrirla más tarde.';
+}
+
+function pintarTienda() {
+  const T = TIENDA, R = T.resumen, S = T.retiro || {}, G = T.reglas || {};
+  const mon = escaparTexto(T.moneda || 'MXN');
+  const corte = escaparTexto(T.corte || '');
+  $('pantallaTienda').classList.remove('vacia');
+  const conMon = (n) => `${Visor.dinero(numero(n))}<em class="moneda">${mon}</em>`;
+
+  $('quien').textContent = T.inversionista || TIENDA_DE;
+  $('cuando').textContent = `datos del ${T.corte || ''}`;
+  $('fuente').innerHTML = `está en<br><b>${escaparTexto(T.nombre || TIENDA_LUGAR)}</b>`;
+
+  const ponerTotal = (n) => {
+    $('tiendaTotal').innerHTML = `${Visor.dinero(n)}<em>${mon}</em>`;
+  };
+  ponerTotal(numero(R.vale_hoy));
+
+  const gan = numero(R.ganancia), puso = numero(R.puso_neto);
+  const sube = gan >= 0;
+  $('tiendaCambio').className = 'cambio ' + (sube ? 'sube' : 'baja');
+  $('tiendaCambio').innerHTML =
+    `${sube ? '▲' : '▼'} ${Visor.dinero(Math.abs(gan))} ` +
+    (puso > 0 ? `(${pct(gan / puso)}) ` : '') +
+    `<small>sobre los ${Visor.dinero(puso)} que metió${
+      R.vale_hoy_es_estimado ? ' · aproximado' : ''}</small>`;
+
+  /* --- tarjetas --- */
+  const t = [];
+  t.push(['Ya puede sacar', conMon(S.disponible_hoy),
+          R.ultimo_cierre ? `la ganancia de ${mesTexto(R.ultimo_cierre)}` : 'ganancia ya cerrada']);
+  t.push(['Siguiente ganancia',
+          S.siguiente_ganancia_mes ? mesTexto(S.siguiente_ganancia_mes) : '—',
+          S.siguiente_ganancia_pendiente_cierre ? 'en cuanto cierre el mes' : 'ya cerró']);
+  t.push(['Si saca todo',
+          S.retiro_total_fecha ? Visor.comoTexto(String(S.retiro_total_fecha)) : '—',
+          'ese día se le paga']);
+  t.push(['Sus unidades', numero(R.unidades).toFixed(3),
+          `valen ${Visor.dinero(numero(R.valor_unidad))} cada una · empezaron en ${
+            Visor.dinero(numero(R.valor_unidad_inicial))}`]);
+  if (G.comision) t.push(['Comisión de papá', `${(numero(G.comision) * 100).toFixed(0)}%`,
+          `de lo que gana · lleva ${Visor.dinero(numero(R.comision_pagada))}`]);
+  if (G.tope) t.push(['Puede meter hasta', Visor.dinero(numero(G.tope)),
+          `de ${Visor.dinero(numero(G.minimo_aporte))} en adelante`]);
+  $('tiendaTarjetas').innerHTML = t.map(([i, b, s]) =>
+    `<div class="tarjeta"><i>${i}</i><b>${b}</b><small>${s}</small></div>`).join('');
+
+  /* --- meses cerrados: lo oficial. Lo de arriba puede ser aproximado; esto ya no cambia. --- */
+  const meses = Array.isArray(T.meses) ? T.meses : [];
+  $('tiendaTituloMeses').classList.toggle('oculto', !meses.length);
+  $('tiendaMeses').innerHTML = meses.slice().reverse().map((x) => {
+    const bien = numero(x.ganancia_neta) >= 0;
+    const color = bien ? 'var(--verde)' : 'var(--rojo)';
+    return `<div class="fila">
+      <div class="señal" style="background:color-mix(in srgb, ${color} 18%, transparent);
+           color:${color}">${bien ? '▲' : '▼'}</div>
+      <div class="medio"><b>${mesTexto(x.mes)} ${escaparTexto(String(x.mes).slice(0, 4))}</b>
+        <small>la tienda dio ${pct(numero(x.rendimiento))}</small></div>
+      <div class="cifra">${bien ? '+' : '−'}${Visor.dinero(Math.abs(numero(x.ganancia_neta)))}
+        <small>ya sin los ${Visor.dinero(numero(x.comision))} de papá</small></div>
+    </div>`;
+  }).join('');
+
+  /* --- movimientos --- */
+  $('tiendaMovs').innerHTML = T.movimientos.slice().reverse().map((x) => {
+    const entra = x.tipo !== 'retiro';
+    const color = entra ? 'var(--verde)' : 'var(--rojo)';
+    return `<div class="fila">
+      <div class="señal" style="background:color-mix(in srgb, ${color} 18%, transparent);
+           color:${color}">${entra ? '↓' : '↑'}</div>
+      <div class="medio"><b>${entra ? 'Metió' : 'Sacó'}</b>
+        <small>${Visor.comoTexto(String(x.fecha))}</small></div>
+      <div class="cifra">${Visor.dinero(numero(x.monto))}</div>
+    </div>`;
+  }).join('');
+
+  /* Dato viejo en ámbar: si el nodo dejó de contestar, que no pase por dato de hoy. */
+  const horas = (Date.now() - Date.parse(T.generado || '')) / 3600000;
+  const viejo = !(horas <= TIENDA_VIEJA_H);
+  $('tiendaNota').innerHTML =
+    (R.vale_hoy_es_estimado
+      ? 'Lo de este mes es <b>aproximado</b>: se vuelve oficial cuando cierra el mes.<br>' : '') +
+    (viejo ? `<span style="color:var(--ambar)">Estos datos son del <b>${corte}</b>. ` +
+             `No se pudo traer nada más nuevo.</span>`
+           : `Datos del ${corte}.`);
+
+  /* --- la gráfica: las mismas dos líneas que Mi dinero, un punto por día --- */
+  const dias = T.dias;
+  if (!dias.length) return;
+  const u = dias.length - 1;
+  const metidoAl = (fecha) => T.movimientos.reduce((a, x) =>
+    (String(x.fecha) <= fecha ? a + (x.tipo === 'retiro' ? -1 : 1) * numero(x.monto) : a), 0);
+  const dibujo = (v) => Grafica.dibujar($('graficaTienda'), {
+    indices: Grafica.muestreoVentana(Math.max(0, v.desde), Math.min(u, v.hasta)),
+    hasta: u, ventana: v,
+    fecha: (i) => String(dias[i].fecha),
+    series: [
+      { nombre: 'Lo que metió', clase: 'metido', valor: (i) => metidoAl(String(dias[i].fecha)) },
+      { nombre: 'Su dinero', clase: 'tuya', valor: (i) => numero(dias[i].saldo) },
+    ],
+  });
+  let ven = { desde: 0, hasta: u };
+  const pintado = dibujo(ven);
+  Grafica.interactuar($('graficaTienda'), {
+    limites: { desde: 0, hasta: u }, ventana: ven, pintado,
+    redibujar: (v) => { ven = v; return dibujo(v); },
+    alLeer: (leido) => {
+      if (!leido) {
+        ponerTotal(numero(R.vale_hoy));
+        $('cuando').textContent = `datos del ${T.corte || ''}`;
+        return;
+      }
+      const [metido, suyo] = leido.valores;
+      ponerTotal(suyo);
+      $('cuando').textContent =
+        `${Visor.comoTexto(leido.fecha)} · había metido ${Visor.dinero(metido)}`;
+    },
+  });
 }
 
 function pintarDinero(foto, iHoy) {
@@ -1899,6 +2127,7 @@ function enlaceParaCompartir() {
   INST = DATOS.de(E.instrumento);
 
   await precioDeHoy();
+  await cargarTienda();
 
   if (compartido) { guardar(); history.replaceState(null, '', location.pathname); }
 
@@ -1923,6 +2152,7 @@ function enlaceParaCompartir() {
         o.setAttribute('aria-pressed', o.dataset.pantalla === PANTALLA));
       $('pantallaDinero').classList.toggle('oculto', PANTALLA !== 'dinero');
       $('pantallaPrecio').classList.toggle('oculto', PANTALLA !== 'precio');
+      $('pantallaTienda').classList.toggle('oculto', PANTALLA !== 'tienda');
       pintar();
     }));
 
