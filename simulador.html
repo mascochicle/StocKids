@@ -530,7 +530,7 @@
     <button data-ir="mercado"><span class="icono">≡</span>La bolsa</button>
     <button data-ir="reportes"><span class="icono">▤</span>Reportes</button>
     <button data-ir="ajustes"><span class="icono">⚙</span>Ajustes</button>
-    <button data-salir="1"><span class="icono">◉</span>Visor</button>
+    <button data-salir="1"><span class="icono">◉</span>Real</button>
   </nav>
 </div>
 
@@ -2043,7 +2043,7 @@ if (window.matchMedia) {
     revisarTemaDelSistema);
 }
 aplicarTema();
-const SK_VER = '20261203-0706';    // sello para saber si ya llegó la versión nueva
+const SK_VER = '20261203-0732';    // sello para saber si ya llegó la versión nueva
 
 /* A dónde va la pestaña "Visor" — el dinero de VERDAD, que es otra página.
    ⚠️ En desarrollo los archivos están en carpetas distintas y publicados quedan lado a lado,
@@ -3391,7 +3391,9 @@ document.addEventListener('click', (ev) => {
    * pero interrumpe — y una app que te saca de donde estabas por un roce se siente frágil.
    * Lo pidió el 16-ago-2026.
    */
-  if (t.dataset.salir) { hoja = { tipo: 'visor' }; pintar(); return; }
+  /* 3-dic-2026: ya NO pregunta (lo pidió Marco). Lo real es la página principal y esta
+     pestaña es el regreso a casa: cambia enseguida. */
+  if (t.dataset.salir) { location.href = A_VISOR; return; }
   if (t.dataset.irvisor) { location.href = A_VISOR; return; }
 
   if (t.dataset.nocerrar) return;
