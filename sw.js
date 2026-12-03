@@ -1,5 +1,5 @@
-const V = 'stockids-20261202-0653';
-const ARCHIVOS = ['./', './index.html', './visor.html', './manifest.webmanifest',
+const V = 'stockids-20261203-0706';
+const ARCHIVOS = ['./', './index.html', './simulador.html', './visor.html', './manifest.webmanifest',
                   './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
