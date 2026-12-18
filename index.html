@@ -288,6 +288,7 @@
 
     <!-- ===== La tienda ===== -->
     <section id="pantallaTienda" class="oculto">
+      <div class="chips oculto" id="chipsTienda" style="margin:0 0 10px"></div>
       <div class="granTotal" id="tiendaTotal">$0.00</div>
       <div class="cambio" id="tiendaCambio"></div>
       <div class="lienzo"><svg class="grafica" id="graficaTienda"></svg></div>
@@ -373,6 +374,12 @@
     </div>
 
     <div class="aviso" id="avisoDatos"></div>
+
+    <!-- 18-dic-2026: en iPhone la app instalada NO ve lo que guardó Safari, así que la llave
+         de la tienda también se puede meter desde aquí, pegando la liga del código QR. -->
+    <label class="campo" style="margin-top:14px"><span>¿Tienes un código de la tienda? Pega aquí la liga</span>
+      <input type="text" id="aLlave" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <button class="boton plano" id="guardarLlave">Guardar el código</button>
 
     <button class="boton plano" id="cerrarAjustes" style="margin-top:14px">Listo</button>
   </div>
@@ -1340,7 +1347,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20261203-0732';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20261218-1510';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
@@ -1375,14 +1382,25 @@ const $ = (id) => document.getElementById(id);
  * por un link con `#t=…`, se queda en este teléfono y nunca va en la ruta: va en el
  * encabezado `Authorization`. En un teléfono sin llave ni copia la pestaña ni aparece.
  */
-const CLAVE_LLAVE_TIENDA = 'stockids_token_patrizio';   // nombre acordado con Red Servidor
-const CLAVE_COPIA_TIENDA = 'visor.tienda.copia';        // la última ficha que sí llegó
-const TIENDA_URL = 'https://ximbal-node.tail611cba.ts.net:8443/patrizio/ficha.json';
+/*
+ * 18-dic-2026: la tienda es POR LLAVE. Cada hijo tiene la suya y solo abre su ficha; la
+ * maestra (la de papá) abre las dos, pidiendo la MISMA llave a las dos rutas. El nodo no dice
+ * de quién es la ficha (lista blanca de Red Servidor): se sabe por la ruta que se pidió.
+ * Los nombres de las llaves de Patrizio NO cambian: su teléfono ya las tiene guardadas.
+ */
+const TIENDAS = [
+  { id: 'patrizio', de: 'Patrizio', llave: 'stockids_token_patrizio', copia: 'visor.tienda.copia' },
+  { id: 'lucca',    de: 'Lucca',    llave: 'stockids_token_lucca',    copia: 'visor.tienda.copia.lucca' },
+];
+const CLAVE_LLAVE_MAESTRA = 'stockids_token_maestra';
+const CLAVE_TIENDA_VISTA = 'visor.tienda.ver';          // cuál estaba viendo (solo con dos)
+const tiendaUrl = (id) => `https://ximbal-node.tail611cba.ts.net:8443/${id}/ficha.json`;
 const TIENDA_VIEJA_H = 14;   // el nodo corre dos veces al día: más de 14 h ya es dato viejo
-let TIENDA = null;           // la ficha, tal cual llegó
+let TIENDAS_VISTAS = [];     // las que ESTE teléfono puede ver (0, 1 o 2)
+let TIENDA_ID = '';          // la que está en pantalla
+let TIENDA = null;           // su ficha, tal cual llegó
 let TIENDA_ESTADO = '';      // por qué no hay ficha: 'espera' · 'llave' · 'red'
-/* El nodo NO manda de quién es ni dónde está (lista blanca de Red Servidor): van fijos aquí. */
-const TIENDA_DE = 'Patrizio';
+let TIENDA_DE = '';          // de quién es la que está en pantalla
 const TIENDA_LUGAR = 'Minisuper Ximbal';
 
 /* ===================== estado ===================== */
@@ -1527,40 +1545,96 @@ function pintar() {
 const fichaValida = (f) => !!f && typeof f === 'object' && !!f.resumen &&
   Number.isFinite(f.resumen.vale_hoy) && Array.isArray(f.movimientos) && Array.isArray(f.dias);
 
+/*
+ * Saca la llave de un texto y la guarda en su cajón. Sirve para el `#` del link del QR y para
+ * el campo de Ajustes (pegar la liga): `#t=…` es de Patrizio (su liga vieja, sin `de`),
+ * `#de=lucca&t=…` de Lucca y `#de=maestra&t=…` la de papá. Un `de` desconocido NO se guarda.
+ */
+function guardarLlaveDe(texto) {
+  const s = String(texto || '');
+  const t = s.match(/(?:^|[#&?\s])t=([A-Za-z0-9\-_.~]{16,})/);
+  if (!t) return false;
+  const d = s.match(/(?:^|[#&?\s])de=([a-z]+)/);
+  const de = d ? d[1] : 'patrizio';
+  const cajon = de === 'maestra' ? CLAVE_LLAVE_MAESTRA
+                                 : (TIENDAS.find(x => x.id === de) || {}).llave;
+  if (!cajon) return false;
+  localStorage.setItem(cajon, t[1]);
+  return true;
+}
+
+function escogerTienda(id) {
+  const t = TIENDAS_VISTAS.find(x => x.id === id) || TIENDAS_VISTAS[0] || null;
+  TIENDA_ID = t ? t.id : '';
+  TIENDA = t ? t.ficha : null;
+  TIENDA_ESTADO = t ? t.estado : '';
+  TIENDA_DE = t ? t.de : '';
+}
+
 async function cargarTienda() {
-  let llave = null;
+  let maestra = null;
   try {
     /* La llave llega UNA vez, en el `#` de un link. Se guarda y se borra de la barra, para
        que no se quede en el historial ni se vaya en una captura de pantalla. */
-    const m = location.hash.match(/[#&]t=([A-Za-z0-9\-_.~]{16,})/);
-    if (m) {
-      localStorage.setItem(CLAVE_LLAVE_TIENDA, m[1]);
+    if (/[#&]t=/.test(location.hash)) {
+      guardarLlaveDe(location.hash);
       history.replaceState(null, '', location.pathname);
     }
-    llave = localStorage.getItem(CLAVE_LLAVE_TIENDA);
-    const copia = JSON.parse(localStorage.getItem(CLAVE_COPIA_TIENDA) || 'null');
-    if (fichaValida(copia)) TIENDA = copia;
-  } catch { /* almacenamiento bloqueado o copia rota: se sigue sin ella */ }
+    maestra = localStorage.getItem(CLAVE_LLAVE_MAESTRA);
+  } catch { /* almacenamiento bloqueado: se sigue sin llave */ }
 
-  if (llave) {
+  await Promise.all(TIENDAS.map(async (t) => {
+    let propia = null;
+    t.ficha = null; t.estado = '';
     try {
-      const r = await fetch(TIENDA_URL, {
-        cache: 'no-store', headers: { Authorization: 'Bearer ' + llave } });
-      if (r.ok) {
-        const f = await r.json();
-        if (fichaValida(f)) {
-          TIENDA = f;
-          try { localStorage.setItem(CLAVE_COPIA_TIENDA, JSON.stringify(f)); } catch { /* lleno */ }
+      propia = localStorage.getItem(t.llave);
+      const copia = JSON.parse(localStorage.getItem(t.copia) || 'null');
+      if (fichaValida(copia)) t.ficha = copia;
+    } catch { /* copia rota: se sigue sin ella */ }
+
+    /* Primero la llave propia de esa tienda; si no abre (404), la maestra. */
+    const llaves = [propia, maestra].filter(Boolean);
+    for (const llave of llaves) {
+      try {
+        const r = await fetch(tiendaUrl(t.id), {
+          cache: 'no-store', headers: { Authorization: 'Bearer ' + llave } });
+        if (r.ok) {
+          const f = await r.json();
+          if (fichaValida(f)) {
+            t.ficha = f; t.estado = '';
+            try { localStorage.setItem(t.copia, JSON.stringify(f)); } catch { /* lleno */ }
+          }
+          break;
         }
-      } else {
-        // 404 = la llave ya no sirve; 503 = el nodo todavía no tiene ficha.
-        TIENDA_ESTADO = r.status === 404 ? 'llave' : 'espera';
-      }
-    } catch { TIENDA_ESTADO = 'red'; /* sin internet: se queda la copia, y se dice */ }
-  }
-  /* Con llave la pestaña sale SIEMPRE, aunque no haya ficha: si no, quien acaba de escanear
-     el QR no ve nada y cree que no funcionó. */
-  $('botonTienda').classList.toggle('oculto', !TIENDA && !llave);
+        // 404 = esa llave no abre esta tienda; 503 = el nodo todavía no tiene ficha.
+        t.estado = r.status === 404 ? 'llave' : 'espera';
+        if (r.status !== 404) break;
+      } catch { t.estado = 'red'; break; /* sin internet: se queda la copia, y se dice */ }
+    }
+    /* Con llave la pestaña sale SIEMPRE, aunque no haya ficha: si no, quien acaba de escanear
+       el QR no ve nada y cree que no funcionó. */
+    t.visible = !!t.ficha || llaves.length > 0;
+  }));
+
+  TIENDAS_VISTAS = TIENDAS.filter(t => t.visible);
+  let ver = null;
+  try { ver = localStorage.getItem(CLAVE_TIENDA_VISTA); } catch { /* sin almacén */ }
+  escogerTienda(ver);
+  $('botonTienda').classList.toggle('oculto', TIENDAS_VISTAS.length === 0);
+}
+
+/* Con dos tiendas (la llave de papá) sale el selector; con una sola, no hay nada que escoger. */
+function pintarChipsTienda() {
+  const caja = $('chipsTienda');
+  caja.classList.toggle('oculto', TIENDAS_VISTAS.length < 2);
+  caja.innerHTML = TIENDAS_VISTAS.map(t =>
+    `<button class="chip" data-tienda="${t.id}" aria-pressed="${t.id === TIENDA_ID}">${t.de}</button>`
+  ).join('');
+  caja.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    escogerTienda(b.dataset.tienda);
+    try { localStorage.setItem(CLAVE_TIENDA_VISTA, TIENDA_ID); } catch { /* sin almacén */ }
+    pintar();
+  }));
 }
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
@@ -1574,6 +1648,7 @@ const numero = (x) => (Number.isFinite(Number(x)) ? Number(x) : 0);
 
 /* Hay llave pero no hay ficha: se dice por qué, en vez de una pantalla en ceros. */
 function pintarTiendaVacia() {
+  pintarChipsTienda();
   $('quien').textContent = TIENDA_DE;
   $('cuando').textContent = 'todavía sin datos';
   $('fuente').innerHTML = `está en<br><b>${TIENDA_LUGAR}</b>`;
@@ -1594,6 +1669,7 @@ function pintarTienda() {
   const mon = escaparTexto(T.moneda || 'MXN');
   const corte = escaparTexto(T.corte || '');
   $('pantallaTienda').classList.remove('vacia');
+  pintarChipsTienda();
   const conMon = (n) => `${Visor.dinero(numero(n))}<em class="moneda">${mon}</em>`;
 
   $('quien').textContent = T.inversionista || TIENDA_DE;
@@ -2232,6 +2308,13 @@ function enlaceParaCompartir() {
     $('telonAjustes').dataset.abierto = '1';
   });
   $('cerrarAjustes').addEventListener('click', () => $('telonAjustes').dataset.abierto = '0');
+  $('guardarLlave').addEventListener('click', () => {
+    let ok = false;
+    try { ok = guardarLlaveDe($('aLlave').value.trim()); } catch { /* almacén bloqueado */ }
+    $('aLlave').value = '';
+    if (ok) location.reload();
+    else decir('No reconocí ese código', 'Pega la liga completa, tal como sale del código QR.');
+  });
 
   $('aNombre').addEventListener('change', () => {
     const n = $('aNombre').value.trim();
