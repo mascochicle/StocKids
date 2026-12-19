@@ -380,6 +380,9 @@
     <label class="campo" style="margin-top:14px"><span>¿Tienes un código de la tienda? Pega aquí la liga</span>
       <input type="text" id="aLlave" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <button class="boton plano" id="guardarLlave">Guardar el código</button>
+    <!-- 19-dic-2026: en iPhone la llave se queda en Safari y la app instalada nace sin ella.
+         Este botón (solo sale si ESTE navegador ya tiene llave) copia la liga para pegarla allá. -->
+    <button class="boton plano oculto" id="copiarLlave" style="margin-top:8px">Copiar mi código</button>
 
     <button class="boton plano" id="cerrarAjustes" style="margin-top:14px">Listo</button>
   </div>
@@ -1347,7 +1350,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20261218-1510';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20261219-1058';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
@@ -2314,6 +2317,30 @@ function enlaceParaCompartir() {
     $('aLlave').value = '';
     if (ok) location.reload();
     else decir('No reconocí ese código', 'Pega la liga completa, tal como sale del código QR.');
+  });
+
+  // La liga se rearma con la llave que ya vive en este navegador. No sale a ningún lado: solo al portapapeles.
+  const ligaDeMiLlave = () => {
+    let m = null;
+    try {
+      m = localStorage.getItem(CLAVE_LLAVE_MAESTRA);
+      if (m) return 'https://mascochicle.github.io/StocKids/visor.html#de=maestra&t=' + m;
+      for (const t of TIENDAS) {
+        const k = localStorage.getItem(t.llave);
+        if (k) return 'https://mascochicle.github.io/StocKids/visor.html#' + (t.id === 'patrizio' ? '' : 'de=' + t.id + '&') + 't=' + k;
+      }
+    } catch { /* almacén bloqueado */ }
+    return '';
+  };
+  if (ligaDeMiLlave()) $('copiarLlave').classList.remove('oculto');
+  $('copiarLlave').addEventListener('click', async () => {
+    const liga = ligaDeMiLlave();
+    if (!liga) return;
+    let ok = false;
+    try { await navigator.clipboard.writeText(liga); ok = true; } catch { /* sin permiso de portapapeles */ }
+    if (ok) decir('Código copiado', 'Ahora abre la app desde tu pantalla de inicio, entra a ⚙ y pégalo en este mismo campo.');
+    else { $('aLlave').value = liga; $('aLlave').focus(); $('aLlave').select();
+           decir('Cópialo tú', 'Quedó escrito en el campo: mantenlo presionado, elige «Seleccionar todo» y «Copiar».'); }
   });
 
   $('aNombre').addEventListener('change', () => {
