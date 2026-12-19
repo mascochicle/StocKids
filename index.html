@@ -1350,7 +1350,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20261219-1130';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20261219-1132';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
@@ -1722,14 +1722,12 @@ function pintarTienda() {
             Visor.dinero(numero(R.valor_unidad_inicial))}`]);
   if (G.comision) t.push(['Comisión de papá', `${(numero(G.comision) * 100).toFixed(0)}%`,
           `de lo que gana · lleva ${Visor.dinero(numero(R.comision_pagada))}`]);
-  // 19-dic-2026 (Marco): el tope NO es por persona, es de la tienda entre TODOS los de fuera.
-  // `cupo_disponible` es opcional: lo manda Tienda General (tope menos lo que ya metieron todos).
+  // 19-dic-2026 (Marco, vía Tienda General): el tope es POR PERSONA ($40,000 cada hijo) y se mide
+  // contra lo que VALE HOY su fondo. Lo que le queda sale de SU ficha: nada del hermano.
   if (G.tope) {
-    const desde = `aportes de ${Visor.dinero(numero(G.minimo_aporte))} en adelante`;
-    if (G.cupo_disponible != null) t.push(['Todavía cabe en la tienda', Visor.dinero(Math.max(0, numero(G.cupo_disponible))),
-          `de ${Visor.dinero(numero(G.tope))} entre todos · ${desde}`]);
-    else t.push(['La tienda recibe hasta', Visor.dinero(numero(G.tope)),
-          `entre todos los que invierten · ${desde}`]);
+    const queda = Math.max(0, numero(G.tope) - numero(R.vale_hoy));
+    t.push(['Puede meter hasta', Visor.dinero(numero(G.tope)),
+          `le caben ${Visor.dinero(queda)} más · aportes de ${Visor.dinero(numero(G.minimo_aporte))} en adelante`]);
   }
   $('tiendaTarjetas').innerHTML = t.map(([i, b, s]) =>
     `<div class="tarjeta"><i>${i}</i><b>${b}</b><small>${s}</small></div>`).join('');
