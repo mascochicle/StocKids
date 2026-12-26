@@ -1352,7 +1352,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20261225-2206';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20261226-1107';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
@@ -1730,8 +1730,7 @@ function pintarTienda() {
   t.push(['Sus unidades', numero(R.unidades).toFixed(3),
           `valen ${Visor.dinero(numero(R.valor_unidad))} cada una · empezaron en ${
             Visor.dinero(numero(R.valor_unidad_inicial))}`]);
-  if (G.comision) t.push(['Comisión de papá', `${(numero(G.comision) * 100).toFixed(0)}%`,
-          `de lo que gana · lleva ${Visor.dinero(numero(R.comision_pagada))}`]);
+  // 26-dic-2026 (Marco): la parte de papá se dice con palabras en la nota de abajo, sin números.
   // 19-dic-2026 (Marco, vía Tienda General): el tope es POR PERSONA ($40,000 cada hijo) y se mide
   // contra lo que VALE HOY su fondo. Lo que le queda sale de SU ficha: nada del hermano.
   if (G.tope) {
@@ -1743,6 +1742,7 @@ function pintarTienda() {
     `<div class="tarjeta"><i>${i}</i><b>${b}</b><small>${s}</small></div>`).join('');
 
   /* --- meses cerrados: lo oficial. Lo de arriba puede ser aproximado; esto ya no cambia. --- */
+  // Mientras la ficha traiga `comision`, su `rendimiento` es el de la tienda; sin ella, es lo del hijo.
   const meses = Array.isArray(T.meses) ? T.meses : [];
   $('tiendaTituloMeses').classList.toggle('oculto', !meses.length);
   $('tiendaMeses').innerHTML = meses.slice().reverse().map((x) => {
@@ -1752,9 +1752,8 @@ function pintarTienda() {
       <div class="señal" style="background:color-mix(in srgb, ${color} 18%, transparent);
            color:${color}">${bien ? '▲' : '▼'}</div>
       <div class="medio"><b>${mesTexto(x.mes)} ${escaparTexto(String(x.mes).slice(0, 4))}</b>
-        <small>la tienda dio ${pct(numero(x.rendimiento))}</small></div>
-      <div class="cifra">${bien ? '+' : '−'}${Visor.dinero(Math.abs(numero(x.ganancia_neta)))}
-        <small>ya sin los ${Visor.dinero(numero(x.comision))} de papá</small></div>
+        <small>${x.comision === undefined ? 'su dinero ganó' : 'la tienda dio'} ${pct(numero(x.rendimiento))}</small></div>
+      <div class="cifra">${bien ? '+' : '−'}${Visor.dinero(Math.abs(numero(x.ganancia_neta)))}</div>
     </div>`;
   }).join('');
 
@@ -1791,6 +1790,7 @@ function pintarTienda() {
   const horas = (Date.now() - Date.parse(T.generado || '')) / 3600000;
   const viejo = !(horas <= TIENDA_VIEJA_H);
   $('tiendaNota').innerHTML =
+    'Papá recibe una parte por administrar todo el negocio y por darte ese rendimiento.<br>' +
     (R.vale_hoy_es_estimado
       ? 'Lo de este mes es <b>aproximado</b>: se vuelve oficial cuando cierra el mes.<br>' : '') +
     (viejo ? `<span style="color:var(--ambar)">Estos datos son del <b>${corte}</b>. ` +

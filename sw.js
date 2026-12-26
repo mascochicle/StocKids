@@ -1,4 +1,4 @@
-const V = 'stockids-20261225-2206';
+const V = 'stockids-20261226-1107';
 const ARCHIVOS = ['./', './index.html', './simulador.html', './visor.html', './manifest.webmanifest',
                   './icon-192.png', './icon-512.png'];
 
