@@ -295,6 +295,8 @@
       <div class="tarjetas" id="tiendaTarjetas"></div>
       <div class="titulo" id="tiendaTituloMeses">Meses cerrados</div>
       <div id="tiendaMeses"></div>
+      <div class="titulo oculto" id="tiendaTituloGastos">En qué gastó</div>
+      <div id="tiendaGastos"></div>
       <div class="titulo">Lo que ha pasado</div>
       <div id="tiendaMovs"></div>
       <div class="aviso" id="tiendaNota"></div>
@@ -1350,7 +1352,7 @@ const Grafica = (() => {
 <script>
 'use strict';
 
-const VS_VER = '20261219-1132';    // sello, igual que el SK_VER de StocKids
+const VS_VER = '20261225-2206';    // sello, igual que el SK_VER de StocKids
 
 /* De regreso al simulador. ⚠️ Mismo trato que `A_VISOR` allá: en desarrollo están en
    carpetas distintas y publicados quedan lado a lado, así que `publicar.py` reescribe esta
@@ -1660,7 +1662,8 @@ function pintarTiendaVacia() {
   $('tiendaCambio').className = 'cambio';
   $('tiendaCambio').innerHTML = '';
   $('graficaTienda').innerHTML = '';
-  ['tiendaTarjetas', 'tiendaMeses', 'tiendaMovs'].forEach(id => { $(id).innerHTML = ''; });
+  ['tiendaTarjetas', 'tiendaMeses', 'tiendaGastos', 'tiendaMovs'].forEach(id => { $(id).innerHTML = ''; });
+  $('tiendaTituloGastos').classList.add('oculto');
   $('tiendaNota').innerHTML = {
     llave: 'La llave de este teléfono ya no sirve. Pídele a papá un código nuevo.',
     red: 'No hay conexión. Ábrela otra vez cuando tengas internet.',
@@ -1684,7 +1687,14 @@ function pintarTienda() {
   };
   ponerTotal(numero(R.vale_hoy));
 
-  const gan = numero(R.ganancia), puso = numero(R.puso_neto);
+  const conceptoDe = (x) => (typeof x.concepto === 'string' ? x.concepto.trim() : '');
+  /* El % va sobre TODO lo que metió, no sobre `puso_neto` (que baja con cada compra): si no,
+     gastar haría subir el porcentaje sin haber ganado más. Una devolución no es dinero nuevo. */
+  const haySalidas = T.movimientos.some(x => x.tipo === 'retiro');
+  const gan = numero(R.ganancia);
+  const puso = haySalidas
+    ? T.movimientos.reduce((a, x) => a + (x.tipo !== 'retiro' && !conceptoDe(x) ? numero(x.monto) : 0), 0)
+    : numero(R.puso_neto);
   const sube = gan >= 0;
   $('tiendaCambio').className = 'cambio ' + (sube ? 'sube' : 'baja');
   $('tiendaCambio').innerHTML =
@@ -1748,6 +1758,22 @@ function pintarTienda() {
     </div>`;
   }).join('');
 
+  /* --- en qué gastó (25-dic-2026): compras que papá le descontó de su fondo. Son los movimientos
+     con `concepto`; un aporte con `concepto` es una devolución. Sin ninguno, no sale la lista. --- */
+  const gastos = T.movimientos.filter(conceptoDe);
+  $('tiendaTituloGastos').classList.toggle('oculto', !gastos.length);
+  $('tiendaGastos').innerHTML = gastos.slice().reverse().map((x) => {
+    const regreso = x.tipo !== 'retiro';
+    const color = regreso ? 'var(--verde)' : 'var(--rojo)';
+    return `<div class="fila">
+      <div class="señal" style="background:color-mix(in srgb, ${color} 18%, transparent);
+           color:${color}">${regreso ? '↓' : '↑'}</div>
+      <div class="medio"><b>${escaparTexto(conceptoDe(x).replace(/^Devoluci[oó]n:\s*/i, ''))}</b>
+        <small>${Visor.comoTexto(String(x.fecha))}${regreso ? ' · se lo devolvieron' : ''}</small></div>
+      <div class="cifra">${regreso ? '+' : '−'}${Visor.dinero(numero(x.monto))}</div>
+    </div>`;
+  }).join('');
+
   /* --- movimientos --- */
   $('tiendaMovs').innerHTML = T.movimientos.slice().reverse().map((x) => {
     const entra = x.tipo !== 'retiro';
@@ -1755,7 +1781,7 @@ function pintarTienda() {
     return `<div class="fila">
       <div class="señal" style="background:color-mix(in srgb, ${color} 18%, transparent);
            color:${color}">${entra ? '↓' : '↑'}</div>
-      <div class="medio"><b>${entra ? 'Metió' : 'Sacó'}</b>
+      <div class="medio"><b>${conceptoDe(x) ? (entra ? 'Devolución' : 'Gastó') : (entra ? 'Metió' : 'Sacó')}</b>
         <small>${Visor.comoTexto(String(x.fecha))}</small></div>
       <div class="cifra">${Visor.dinero(numero(x.monto))}</div>
     </div>`;
@@ -1800,7 +1826,7 @@ function pintarTienda() {
       const [metido, suyo] = leido.valores;
       ponerTotal(suyo);
       $('cuando').textContent =
-        `${Visor.comoTexto(leido.fecha)} · había metido ${Visor.dinero(metido)}`;
+        `${Visor.comoTexto(leido.fecha)} · ${haySalidas ? 'metido menos lo que sacó:' : 'había metido'} ${Visor.dinero(metido)}`;
     },
   });
 }
